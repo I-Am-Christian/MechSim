@@ -6,7 +6,7 @@ export const CHASSIS=[
 ["Scout","Kestrel",0,0,70,12,1.7,"mech"],["Striker","Valkyrie",1800,8,105,9,2.1,"mech"],["Bulwark","Bastion",4200,20,180,6,2.7,"mech"],["Ranger","Longbow",3200,15,115,8,2.3,"mech"],["Titan","Leviathan",7800,40,270,4.8,3.4,"mech"],["Tank","Mammoth",2400,12,150,8,1.65,"tank"],["Hover","Wraith",3900,25,110,13,1.5,"tank"],["Prototype","Your experimental chassis",6500,35,235,10,2.9,"mech"],["Raptor","Raptor · light raider",950,0,85,13,1.85,"mech"],["Mantis","Mantis · interceptor",2600,10,100,12,2.05,"mech"],["Aegis","Aegis · shield carrier",3800,15,195,6.3,2.65,"mech"],["Spectre","Spectre · recon support",4600,24,145,10,2.25,"mech"],["Goliath","Goliath · siege assault",9600,45,340,4.2,3.85,"mech"]
 ].map(([id,name,cost,rep,hp,speed,size,kind])=>({id,name,cost,rep,hp,speed,size,kind}));
 export const WEAPONS=[
-["Pulse","Pulse cannon",0,13,.20,90,5],["Autocannon","Autocannon",550,29,.52,120,13],["Laser","Beam lance",800,42,.8,145,19],["Missile","Missile rack",1100,70,1.35,130,24],["Rail","Rail driver",1800,100,1.8,190,31],["Mining","Mining beam",300,8,.22,36,4],["Sword","Titan blade",450,65,.85,7,3],["Flame","Inferno flamethrower",650,12,.12,23,2.1]
+["Pulse","Pulse cannon",0,13,.20,90,5],["Minigun","Rotary minigun",900,5,.085,105,.65],["Autocannon","Autocannon",550,29,.52,120,13],["Laser","Beam lance",800,42,.8,145,19],["Missile","Missile rack",1100,70,1.35,130,24],["Rail","Rail driver",1800,100,1.8,190,31],["Mining","Mining beam",300,8,.22,36,4],["Sword","Titan blade",450,65,.85,7,3],["Flame","Inferno flamethrower",650,12,.12,23,2.1]
 ].map(([id,name,cost,dmg,rate,range,heat])=>({id,name,cost,dmg,rate,range,heat}));
 export const MODULES=[["armor","Armor plating",600,18],["reactor","Heat exchanger",750,20],["thrusters","Mobility servos",850,15],["eject","Escape capsule",500,10],["overload","Emergency reactor overload",1000,30]];
 export const SHIP=[["reactor","FTL reactor",800,20],["fuel","Fuel tanks",500,12],["bombard","Orbital weapons",1000,25],["hangar","Repair bay",900,22],["lab","Research lab",1200,30],["refinery","Ore refinery",650,18]];
@@ -25,3 +25,9 @@ export const reputation=s=>Math.max(0,...Object.values(s.rep));
 export const capacity=s=>24+s.ship.fuel*12;
 export function pay(s,credits,ore=0){if(s.credits<credits||s.ore<ore)return false;s.credits-=credits;s.ore-=ore;return true}
 export function settle(s,c,won,ore,losses){if(won&&c.type!=='free'){s.credits+=c.reward;s.ore+=c.ore;s.rep[c.client]=Math.min(100,s.rep[c.client]+4+c.tier*2);s.rep[c.enemy]=Math.max(-100,s.rep[c.enemy]-2-c.tier);s.completed++}else if(!won)s.credits+=Math.floor(c.reward*.15);s.ore+=Math.max(0,Math.floor(ore));s.day++;s.active=null;s.log.unshift((won?"Contract complete: ":"Contract failed: ")+c.title+" · "+losses+" chassis lost");s.log=s.log.slice(0,30)}
+
+// Fictional loadout balance: ammunition mass in game units per charge.
+export const AMMO={Pulse:[240,1200,0.35],Minigun:[600,2400,0.16],Autocannon:[120,600,0.9],Missile:[24,120,4],Rail:[40,180,2.5],Flame:[350,1400,0.22]};
+export function ammoCount(config,side){let spec=AMMO[config[side]];if(!spec)return null;let n=config.ammoLoad?.[side];return Number.isFinite(n)?Math.max(0,Math.min(spec[1],Math.floor(n))):spec[0]}
+export function ammoMass(config,remaining){return ['left','right'].reduce((sum,side)=>sum+(AMMO[config[side]]?(remaining?.[side]??ammoCount(config,side))*AMMO[config[side]][2]:0),0)}
+export function loadSpeed(config,remaining){return 1/(1+ammoMass(config,remaining)/(chassis(config.id).hp*10))}
