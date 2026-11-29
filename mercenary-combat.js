@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {FrontierExtensions} from './frontier-extensions.js?v=fast-drop-1';
-import {FACTIONS,BASES,chassis,weapon,mech,seeded,pay,ammoCount,loadSpeed} from './mercenary-data.js?v=energy-upgrades-3';
+import {FACTIONS,BASES,chassis,weapon,mech,seeded,pay,ammoCount,loadSpeed} from './mercenary-data.js?v=frontier-ui-4';
 const $=id=>document.getElementById(id),clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),TAU=Math.PI*2,angle=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b)),mobile=matchMedia('(pointer:coarse)').matches,PARTS=['core','left','right','legs','sensor','reactor'],LABELS={core:'Torso',left:'Left arm',right:'Right arm',legs:'Legs / tracks',sensor:'Sensors',reactor:'Reactor'};
 // Fictional combat tuning. Speeds in game-world metres/second.
 const BALLISTICS={Scatter:[900,9.81,.09,0xffc991],Repeater:[1500,9.81,.05,0xffe6ac],Gauss:[2600,9.81,.06,0x9ee9ff],Plasma:[240,2,.18,0xb079ff],Siege:[760,9.81,.23,0xff9b55],Tempest:[1600,9.81,.045,0xffe087],Nova:[320,2,.28,0xea80ff],Singularity:[1100,1,.30,0xa694ff],Minigun:[1450,9.81,.04,0xffcc82],Pulse:[1550,9.81,.055,0x82e6ff],Autocannon:[1800,9.81,.075,0xffc77a],Rail:[3200,9.81,.045,0xe5f5ff],Missile:[460,2.5,.20,0xffa85a],Acid:[39,4.5,.29,0xb8ef37]};
