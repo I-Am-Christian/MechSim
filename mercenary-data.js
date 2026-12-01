@@ -51,7 +51,7 @@ export function tuneContract(c,id){let d=DIFFICULTIES.find(x=>x.id===id)||DIFFIC
 
 // Shared component specifications for hangar and combat. Sensor/head armor is deliberately the strongest.
 export const COMPONENTS={sensor:{name:'Head / sensors',hp:.55,armor:2.8},core:{name:'Torso',hp:1,armor:1},left:{name:'Left arm',hp:.42,armor:1},right:{name:'Right arm',hp:.42,armor:1},legs:{name:'Legs / tracks',hp:.65,armor:1},reactor:{name:'Reactor',hp:.48,armor:1},leftAmmo:{name:'Left ammunition',hp:.27,armor:1},rightAmmo:{name:'Right ammunition',hp:.27,armor:1},jets:{name:'Jump jets',hp:.32,armor:1}};
-export function componentStats(config,key,baseHP=chassis(config.id).hp*(1+.15*(config.reinforcement||0))){let part=COMPONENTS[key];if(!part)return null;let hp=baseHP*part.hp*frameProfile(config,key)[0],plate=hp*(.32+(config.armor||0)*.30)*part.armor;return {hp,plate,resistance:1-1/(1+(config.armor||0)*.36)}}
+export function componentStats(config,key,baseHP=chassis(config.id).hp*(1+.15*(config.reinforcement||0))){let part=COMPONENTS[key];if(!part)return null;let hp=baseHP*part.hp*frameProfile(config,key)[0],plate=hp*(.32+(config.armor||0)*.30)*part.armor*frameArmor(config,key);return {hp,plate,resistance:1-1/(1+(config.armor||0)*.36)}}
 
 
 export const FRAME_SLOTS={sensor:'Head',core:'Torso',left:'Left arm',right:'Right arm',legs:'Leg assembly',reactor:'Reactor housing'};
@@ -106,3 +106,10 @@ export const BROOD_SPECIES=[{id:'mite',name:'Brood mite',cost:0,rep:0,role:'Tiny
 export function broodUnit(species,name){let b=BROOD_SPECIES.find(x=>x.id===species)||BROOD_SPECIES[1];return {...mech('Scout',name||b.name,'',''),species:b.id,jumpJets:0,eject:0,autoAmmo:false}}
 export function initHive(s){if(s.allegiance!=='Hive'||s.hiveRosterReady)return s;s.humanReserve=s.squad;s.squad=[broodUnit('warrior','Brood leader'),broodUnit('runner','Stalker'),broodUnit('bile','Venom')];s.mainMech=0;s.hiveRosterReady=true;return s}
 export function hiveContract(c){let enemy=c.enemy==='Hive'?FACTIONS.find(f=>f.id!=='Hive'&&f.id!==c.client).id:c.enemy;if(c.type==='free')return {...c,enemy,client:'Hive'};let type=['boss','eggPurge','caveAssault','mine','hunt'].includes(c.type)?(c.type==='boss'||c.type==='eggPurge'?'siegebreak':'intercept'):c.type,entry={...c,type,enemy,client:'Hive'};if(type!==c.type){entry.title=type==='siegebreak'?'Consume the stronghold':'Hunt the human lance';entry.desc=type==='siegebreak'?'Destroy human installations and return to the brood rally point.':'Eliminate hostile human vehicles and return to the brood rally point.';entry.target=type==='siegebreak'?5+c.tier:8+c.tier*3}return entry}
+
+export function frameArmor(m,key){let id=frameId(m,key),heavy=['Bulwark','Aegis','Titan','Goliath','Kodiak','Atlas','Behemoth','Tank','Cerberus'],light=['Scout','Raptor','Jackal','Falcon','Phantom','Hover'],special={Obsidian:{core:1.35,reactor:1.55,left:1.12,right:1.12},Lynx:{sensor:1.35,legs:.88},Anvil:{core:1.28,left:1.45,right:1.45},Warden:{left:1.30,right:1.30,core:1.18},Viper:{left:1.25,right:1.25,legs:.88}};return special[id]?.[key]??(heavy.includes(id)?(key==='core'?1.42:key==='left'||key==='right'?1.32:key==='legs'?1.20:1.10):light.includes(id)?(key==='legs'?.85:key==='core'?.78:.90):1)}
+export function storageCapacity(s){return 24+12*(s.ship.storage||0)}
+export function storageSize(item){return item.kind==='frame'?(item.slot==='core'||item.slot==='legs'?4:2):3}
+export function storageUsed(s){return (s.storage||[]).reduce((sum,i)=>sum+storageSize(i),0)}
+export function storePart(s,item){if(storageUsed(s)+storageSize(item)>storageCapacity(s))return false;(s.storage??=[]).push({...item});return true}
+export function storedValue(item){return Math.floor((item.kind==='frame'?framePrice(item.id,item.slot).credits:weapon(item.id).cost)*.5)}
