@@ -55,9 +55,15 @@ export function componentStats(config,key,baseHP=chassis(config.id).hp*(1+.15*(c
 
 
 export const FRAME_SLOTS={sensor:'Head',core:'Torso',left:'Left arm',right:'Right arm',legs:'Leg assembly',reactor:'Reactor housing'};
-export const FRAME_PROFILES={Scout:[.85,1.14,0x738e9c],Striker:[1,1,0xa69a72],Bulwark:[1.28,.84,0x697d68],Ranger:[1.03,.96,0x8299b4],Titan:[1.40,.75,0xa08458],Prototype:[1.22,1.04,0xba9de8],Raptor:[.87,1.20,0xa45e43],Mantis:[.94,1.13,0x93a177],Aegis:[1.35,.80,0x678a80],Spectre:[1.04,1.09,0x6d718d],Goliath:[1.48,.70,0x99885f]};
+export const FRAME_PROFILES={Scout:[.85,1.14,0x738e9c],Striker:[1,1,0xa69a72],Bulwark:[1.28,.84,0x697d68],Ranger:[1.03,.96,0x8299b4],Titan:[1.40,.75,0xa08458],Prototype:[1.22,1.04,0xba9de8],Raptor:[.87,1.20,0xa45e43],Mantis:[.94,1.13,0x93a177],Aegis:[1.35,.80,0x678a80],Spectre:[1.04,1.09,0x6d718d],Goliath:[1.48,.70,0x99885f],Tank:[1.25,.87,0x65716a],Hover:[.90,1.20,0x648f9e]};
 export function frameId(m,key){let id=m?.frames?.[key];return FRAME_PROFILES[id]?id:m.id}
 export function frameProfile(m,key){let custom=m?.frames?.[key];return FRAME_PROFILES[custom]||[1,1,FRAME_PROFILES[m.id]?.[2]||0x738e9c]}
 export function frameMobility(m){let leg=frameProfile(m,'legs'),core=frameProfile(m,'core'),l=frameProfile(m,'left'),r=frameProfile(m,'right');return leg[1]*(1-.10*(core[0]-1)-.04*(l[0]+r[0]-2))}
 export function frameCooling(m){return 1+(frameProfile(m,'reactor')[0]-1)*.55}
 export function framePrice(id,key){let c=chassis(id);return {credits:Math.max(150,Math.round(c.cost*.19+120)),ore:key==='core'||key==='legs'?6:3}}
+
+export const AMMO_PRICES={Pulse:1,Minigun:1,Autocannon:3,Missile:12,Rail:8,Flame:1,Scatter:3,Repeater:2,Gauss:8,Plasma:5,Siege:15,Tempest:2,Nova:10,Singularity:20};
+export function ammoStock(m,side){return Math.max(0,Math.min(AMMO[m[side]]?.[1]||0,Math.floor(Number(m.ammoStock?.[side])||0)))}
+export function ammoReady(m,side){return AMMO[m[side]]?Math.min(ammoStock(m,side),ammoCount(m,side)):null}
+export function resupplyCost(m){return ['left','right'].reduce((sum,side)=>sum+(AMMO_PRICES[m[side]]||0)*Math.max(0,(ammoCount(m,side)||0)-ammoStock(m,side)),0)}
+export function resupply(s,mechs=s.squad){let active=mechs.filter(m=>m.condition>0),cost=active.reduce((n,m)=>n+resupplyCost(m),0);if(s.credits<cost)return {ok:false,cost};s.credits-=cost;for(let m of active){m.ammoStock??={};for(let side of ['left','right'])if(AMMO[m[side]])m.ammoStock[side]=Math.max(ammoStock(m,side),ammoCount(m,side))}return {ok:true,cost}}
