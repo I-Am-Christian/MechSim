@@ -1,0 +1,58 @@
+name: Windows desktop build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'mercenary*.js'
+      - 'mercenary.html'
+      - 'frontier-extensions.js'
+      - 'sandbox.html'
+      - 'assets/**'
+      - '.github/workflows/ironvoid-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ironvoid-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install build tools
+        run: npm install --no-audit --no-fund
+      - name: Test and package Windows executables
+        run: npm run dist:win
+      - name: Smoke-test packaged campaign startup
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path 'release/win-unpacked/IRONVOID.exe'
+          $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -PassThru
+          if (-not $p.WaitForExit(60000)) {
+            Stop-Process -Id $p.Id -Force
+            throw 'Desktop startup timed out'
+          }
+          if ($p.ExitCode -ne 0) { throw "Desktop startup failed: $($p.ExitCode)" }
+      - name: Upload Windows builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: IRONVOID-Windows-x64
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 30
