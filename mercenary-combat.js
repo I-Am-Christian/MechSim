@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {FrontierExtensions} from './frontier-extensions.js?v=preload-5';
+import {FrontierExtensions} from './frontier-extensions.js?v=deployment-fix-1';
 import {FACTIONS,BASES,chassis,weapon,mech,seeded,pay,ammoCount,loadSpeed,componentStats} from './mercenary-data.js?v=frontier-run-1';
 const $=id=>document.getElementById(id),clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),TAU=Math.PI*2,angle=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b)),mobile=matchMedia('(pointer:coarse)').matches,PARTS=['core','left','right','legs','sensor','reactor','leftAmmo','rightAmmo','jets'],LABELS={core:'Torso',left:'Left arm',right:'Right arm',legs:'Legs / tracks',sensor:'Sensors',reactor:'Reactor',leftAmmo:'Left ammo',rightAmmo:'Right ammo',jets:'Jump jets'};
 // Fictional combat tuning. Speeds in game-world metres/second.
