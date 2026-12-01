@@ -97,3 +97,7 @@ export function queenPenetration(w){return !!w&&(['Missile','Siege','Nova','Sing
 
 export function ammoSaleValue(m,side,quantity){return Math.floor(100*ammoPrice(m,side)*.60*Math.min(ammoStock(m,side),Math.max(0,Math.floor(Number(quantity)||0)))+1e-7)/100}
 export function sellAmmo(s,m,side,quantity){let n=Math.min(ammoStock(m,side),Math.max(0,Math.floor(Number(quantity)||0)));if(!n||m.repairUntil)return {quantity:0,credits:0};let credits=ammoSaleValue(m,side,n);m.ammoStock??={};m.ammoStock[side]=ammoStock(m,side)-n;s.credits=Math.round((s.credits+credits)*100)/100;return {quantity:n,credits}}
+
+// Employer-issued standard rounds are temporary mission supplies, never tradeable stock.
+export function missionAmmo(m,side){if(!AMMO[m[side]])return null;return m.autoAmmo!==false&&ammoProfile(m,side).id==='standard'?ammoCount(m,side):ammoReady(m,side)}
+export function remainingPaidAmmo(m,side,initial,remaining,alive=true){let stock=ammoStock(m,side),paid=Math.min(stock,Math.max(0,initial||0)),issued=Math.max(0,initial-paid),used=Math.max(0,initial-(remaining||0));return Math.max(0,stock-(alive?Math.min(paid,Math.max(0,used-issued)):paid))}
