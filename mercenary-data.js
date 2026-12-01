@@ -44,11 +44,20 @@ export const TECH=[['Gauss',null,1,5,450,10,1],['Plasma',null,1,5,450,10,1],['Si
 export function weaponUnlocked(state,id){let t=TECH.find(x=>x.id===id);return !t||(state.weaponResearch?.[id]||0)>=t.stages}
 export function canResearch(state,t){return !weaponUnlocked(state,t.id)&&(state.ship.lab||0)>=t.lab&&reputation(state)>=t.rep&&(!t.requires||weaponUnlocked(state,t.requires))}
 
-export function resaleValue(m){let c=chassis(m.id),condition=Math.max(0,Math.min(1,m.condition??1)),integrity=Object.values(m.integrity||{}),plates=Object.values(m.plateIntegrity||{}),avg=a=>a.length?a.reduce((x,y)=>x+Math.max(0,Math.min(1,y)),0)/a.length:condition;let quality=.55*condition+.30*avg(integrity)+.15*avg(plates),base=c.cost+200,investment=MODULES.reduce((sum,[id,n,price])=>sum+price*(m[id]||0),0);return Math.floor(base*(.12+.63*quality)+investment*.25*quality)}
+export function resaleValue(m){let c=chassis(m.id),condition=Math.max(0,Math.min(1,m.condition??1)),integrity=Object.values(m.integrity||{}),plates=Object.values(m.plateIntegrity||{}),avg=a=>a.length?a.reduce((x,y)=>x+Math.max(0,Math.min(1,y)),0)/a.length:condition;let quality=.55*condition+.30*avg(integrity)+.15*avg(plates),base=c.cost+200,investment=MODULES.reduce((sum,[id,n,price])=>sum+price*(m[id]||0),0);return Math.floor(base*(.12+.63*quality)+(investment+Object.entries(m.frames||{}).reduce((sum,[key,id])=>sum+(FRAME_PROFILES[id]?framePrice(id,key).credits:0),0))*.25*quality)}
 
 export const DIFFICULTIES=[{id:'recruit',name:'Recruit',mapScale:.85,enemyScale:.8,rewardScale:.8,tierShift:-1},{id:'normal',name:'Standard',mapScale:1,enemyScale:1,rewardScale:1,tierShift:0},{id:'hard',name:'Veteran',mapScale:1.4,enemyScale:1.25,rewardScale:1.5,tierShift:1},{id:'extreme',name:'Nightmare',mapScale:1.8,enemyScale:1.6,rewardScale:2.1,tierShift:2}];
 export function tuneContract(c,id){let d=DIFFICULTIES.find(x=>x.id===id)||DIFFICULTIES[1];return {...c,difficulty:d.name,mapScale:d.mapScale,enemyScale:d.enemyScale,tier:Math.max(1,Math.min(5,c.tier+d.tierShift)),reward:Math.round(c.reward*d.rewardScale),ore:Math.round(c.ore*d.rewardScale),target:c.type==='intercept'?Math.max(1,c.target+d.tierShift*2):c.target}}
 
 // Shared component specifications for hangar and combat. Sensor/head armor is deliberately the strongest.
 export const COMPONENTS={sensor:{name:'Head / sensors',hp:.55,armor:2.8},core:{name:'Torso',hp:1,armor:1},left:{name:'Left arm',hp:.42,armor:1},right:{name:'Right arm',hp:.42,armor:1},legs:{name:'Legs / tracks',hp:.65,armor:1},reactor:{name:'Reactor',hp:.48,armor:1},leftAmmo:{name:'Left ammunition',hp:.27,armor:1},rightAmmo:{name:'Right ammunition',hp:.27,armor:1},jets:{name:'Jump jets',hp:.32,armor:1}};
-export function componentStats(config,key,baseHP=chassis(config.id).hp*(1+.15*(config.reinforcement||0))){let part=COMPONENTS[key];if(!part)return null;let hp=baseHP*part.hp,plate=hp*(.32+(config.armor||0)*.30)*part.armor;return {hp,plate,resistance:1-1/(1+(config.armor||0)*.36)}}
+export function componentStats(config,key,baseHP=chassis(config.id).hp*(1+.15*(config.reinforcement||0))){let part=COMPONENTS[key];if(!part)return null;let hp=baseHP*part.hp*frameProfile(config,key)[0],plate=hp*(.32+(config.armor||0)*.30)*part.armor;return {hp,plate,resistance:1-1/(1+(config.armor||0)*.36)}}
+
+
+export const FRAME_SLOTS={sensor:'Head',core:'Torso',left:'Left arm',right:'Right arm',legs:'Leg assembly',reactor:'Reactor housing'};
+export const FRAME_PROFILES={Scout:[.85,1.14,0x738e9c],Striker:[1,1,0xa69a72],Bulwark:[1.28,.84,0x697d68],Ranger:[1.03,.96,0x8299b4],Titan:[1.40,.75,0xa08458],Prototype:[1.22,1.04,0xba9de8],Raptor:[.87,1.20,0xa45e43],Mantis:[.94,1.13,0x93a177],Aegis:[1.35,.80,0x678a80],Spectre:[1.04,1.09,0x6d718d],Goliath:[1.48,.70,0x99885f]};
+export function frameId(m,key){let id=m?.frames?.[key];return FRAME_PROFILES[id]?id:m.id}
+export function frameProfile(m,key){let custom=m?.frames?.[key];return FRAME_PROFILES[custom]||[1,1,FRAME_PROFILES[m.id]?.[2]||0x738e9c]}
+export function frameMobility(m){let leg=frameProfile(m,'legs'),core=frameProfile(m,'core'),l=frameProfile(m,'left'),r=frameProfile(m,'right');return leg[1]*(1-.10*(core[0]-1)-.04*(l[0]+r[0]-2))}
+export function frameCooling(m){return 1+(frameProfile(m,'reactor')[0]-1)*.55}
+export function framePrice(id,key){let c=chassis(id);return {credits:Math.max(150,Math.round(c.cost*.19+120)),ore:key==='core'||key==='legs'?6:3}}
