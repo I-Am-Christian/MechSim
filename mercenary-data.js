@@ -19,6 +19,10 @@ const capitals=FACTIONS.map((f,i)=>({id:f.id,x:400+Math.cos(i*Math.PI*2/10)*220,
 for(const s of arr){s.faction=capitals.reduce((a,b)=>Math.hypot(a.x-s.x,a.y-s.y)<Math.hypot(b.x-s.x,b.y-s.y)?a:b).id;}
 for(const s of arr){let q=seeded(s.id*9973+317)();if(s.biome==="Verdant moon"||s.biome==="Fungal wilderness"){if(q<.36)s.biome="Tropical jungle";else if(q<.62)s.biome="Temperate forest";else if(q<.70)s.biome="Marshlands";else if(q<.86)s.biome="Ocean world"}else if(s.biome==="Dust flats"&&q<.48)s.biome="Savanna"}arr[0]={...arr[0],name:"Port Meridian",faction:"Union",danger:1};return arr}
 export const SYSTEMS=galaxy();
+// Stable per-planet gravity, independent of campaign time and ownership. Keep deviations gentle.
+export function planetGravity(system){if(!system||system.tradeHub)return 1;return Math.round((.85+seeded((system.id+1)*7919+42017)()*.30)*100)/100}
+export function gravityLabel(system){let g=planetGravity(system);return g.toFixed(2)+' g · '+(g<.96?'Light':g>1.04?'Heavy':'Earth-like')}
+for(let sys of SYSTEMS)sys.gravity=planetGravity(sys);
 export const TRADE_HUB={id:SYSTEMS.length,name:'Unified Trade Center',x:400,y:320,faction:'Free',biome:'Neutral trade station',rich:0,danger:0,tradeHub:true};SYSTEMS.push(TRADE_HUB);
 export function atTradeHub(s){return !!SYSTEMS[s.system]?.tradeHub}
 export function atOwnedTerritory(s){let sys=SYSTEMS[s.system];return !!(sys&&!sys.tradeHub&&s.allegiance&&owner(s,sys)===s.allegiance)}
