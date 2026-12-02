@@ -55,7 +55,7 @@ export function borderIntel(s,system=SYSTEMS[s.system]){
  const client=owner(s,system),byFaction=new Map();
  for(const x of SYSTEMS){if(x.tradeHub||x.id===system.id||owner(s,x)===client)continue;let id=owner(s,x),distance=Math.hypot(x.x-system.x,x.y-system.y),old=byFaction.get(id);if(!old||distance<old.distance)byFaction.set(id,{id,distance,system:x.id,relation:galaxyRelation(s,client,id)})}
  const neighbors=[...byFaction.values()].sort((a,b)=>a.distance-b.distance).filter(x=>x.distance<=115),threats=neighbors.filter(x=>x.relation<=-15||x.id==='Hive');
- return {zone:neighbors.some(x=>x.distance<=70&&x.relation<=-40)?'War front':neighbors.some(x=>x.distance<=70)?'Border sector':neighbors.length?'Outer territory':'Core territory',neighbors,threats};
+ return {zone:neighbors.some(x=>x.distance<=50&&x.relation<=-40)?'War front':neighbors.some(x=>x.distance<=50)?'Border sector':neighbors.some(x=>x.distance<=75)?'Outer territory':'Core territory',neighbors,threats};
 }
 export const reputation=s=>Math.max(0,...Object.values(s.rep));
 export const capacity=s=>24+s.ship.fuel*12;
@@ -113,7 +113,7 @@ export function monthRemaining(s){return MONTH_LENGTH-((Math.max(1,s.day||1)-1)%
 export function campaignDate(s){return 'Month '+campaignMonth(s)+' · Day '+(MONTH_LENGTH-monthRemaining(s)+1)+'/'+MONTH_LENGTH}
 export function monthlyContracts(s,system=SYSTEMS[s.system]){
  if(system.tradeHub)return [];
- let month=campaignMonth(s),issuedDay=(month-1)*MONTH_LENGTH+1,r=seeded(system.id*15485863+month*32452843),pool=contractSet(system,issuedDay),client=owner(s,system),intel=borderIntel(s,system),near=intel.neighbors.filter(x=>x.distance<=100),hostile=near.filter(x=>x.relation<=-15),hive=near.find(x=>x.id==='Hive'),machine=near.find(x=>x.id==='Null'),warTypes=['raid','defend','patrol','intercept','siegebreak'],bugTypes=['hunt','caveAssault','eggPurge','boss'],localTypes=['mine','salvage','patrol','defend'];
+ let month=campaignMonth(s),issuedDay=(month-1)*MONTH_LENGTH+1,r=seeded(system.id*15485863+month*32452843),pool=contractSet(system,issuedDay),client=owner(s,system),intel=borderIntel(s,system),near=intel.neighbors.filter(x=>x.distance<=75),hostile=near.filter(x=>x.relation<=-15),hive=near.find(x=>x.id==='Hive'),machine=near.find(x=>x.id==='Null'),warTypes=['raid','defend','patrol','intercept','siegebreak'],bugTypes=['hunt','caveAssault','eggPurge','boss'],localTypes=['mine','salvage','patrol','defend'];
  let weight=c=>{let base=1;if(warTypes.includes(c.type))base=intel.zone==='War front'?8:intel.zone==='Border sector'?4:localTypes.includes(c.type)?2:.1;if(bugTypes.includes(c.type))base=hive?7:client==='Hive'?4:.05;if(c.type==='mine'||c.type==='salvage')base=intel.zone==='Core territory'?9:3;return base};
  pool=pool.map(c=>({c,rank:-Math.log(Math.max(.000001,r()))/weight(c)})).sort((a,b)=>a.rank-b.rank).map(x=>x.c);
  let count=Math.min(intel.zone==='Core territory'?5:8,4+system.danger),used=s.contractLedger?.[system.id],completed=used?.month===month?used.used:[];
