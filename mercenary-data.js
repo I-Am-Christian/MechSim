@@ -356,7 +356,7 @@ export function exchangeCatalogue(){return [
 let exchangeItems;
 export function exchangeItem(key){exchangeItems??=Object.fromEntries(exchangeCatalogue().map(v=>[v.key,v]));return exchangeItems[key]}
 const money=n=>Math.round(n*100)/100;
-export function initExchange(s){let e=s.exchange??={version:1,items:{},jobs:[],nextJob:1};e.items??={};e.jobs??=[];e.nextJob??=1;e.local??={};return e}
+export function initExchange(s){let e=s.exchange??={version:1,items:{},jobs:[],nextJob:1};e.items??={};e.jobs??=[];e.nextJob??=1;e.local??={};e.materialOrders??=[];e.nextMaterialOrder??=1;return e}
 export function prepareExchange(s){let e=initExchange(s);for(let item of exchangeCatalogue())exchangeRow(s,item);return e}
 function priceEntry(item,row){let supply=Math.max(.30,Math.min(2.8,1.55-.55*row.stock/item.target+row.pressure)),buy=Math.max(.05,money(item.base*supply));return {buy,sell:Math.max(.01,money(buy*.72)),stock:row.stock}}
 function quoteRecord(s,item,row){let q=priceEntry(item,row),point=[s.day,q.buy,q.sell,q.stock],last=row.history.at(-1);if(last?.[0]===s.day)row.history[row.history.length-1]=point;else row.history.push(point);if(row.history.length>60)row.history.splice(0,row.history.length-60);return q}
@@ -403,13 +403,81 @@ export function chassisSaleQuote(s,m){let q=exchangeQuote(s,'chassis:'+m.id),qua
 export function sellChassis(s,index){let m=s.squad[index];if(!m||s.squad.length<=1||m.repairUntil||!exchangeAccess(s))return 'Chassis unavailable for sale';let item=exchangeItem('chassis:'+m.id),r=exchangeRow(s,item),credits=chassisSaleQuote(s,m);s.credits=money(s.credits+credits);let used=JSON.parse(JSON.stringify(m));delete used.repairUntil;delete used.crew;delete used.ammoStock;delete used.ammoLoad;delete used.ammoType;used.name=chassis(m.id).name+' (used)';let local=localInventory(s,item,SYSTEMS[s.system],true);local.stock++;local.used.push(used);if(local.used.length>24)local.used.shift();exchangeFlow(s,item,r,1);s.squad.splice(index,1);if((s.mainMech??0)===index)s.mainMech=0;else if(s.mainMech>index)s.mainMech--;archiveEvent(s,'trade','Sold '+m.name+' · ₡'+credits);return null}
 export function cargoOwned(s,item){if(item.kind==='salvage')return s.salvage?.[item.id]||0;if(item.kind==='commodity')return item.id==='alloy'?s.ore:item.id==='fuel'?s.fuel: s.sandbox?.cargo?.[item.id]||0;return 0}
 export function tradeCargo(s,key,buy,n=1){let item=exchangeItem(key);if(!item||!['salvage','commodity'].includes(item.kind)||!Number.isInteger(n)||n<1)return 'Invalid cargo order';let old=cargoOwned(s,item);if(buy&&item.id==='fuel'&&old+n>capacity(s))return 'Fuel tanks full';if(!buy&&old<n)return 'Insufficient cargo';let result=buy?exchangeBuy(s,key,n):exchangeSell(s,key,n);if(!result.ok)return result.reason;let value=old+(buy?n:-n);if(item.kind==='salvage'){s.salvage??={};s.salvage[item.id]=value}else if(item.id==='alloy')s.ore=value;else if(item.id==='fuel')s.fuel=value;else{let x=initSandbox(s);x.cargo??={};x.cargo[item.id]=value}return null}
-export function factoryQuote(s,id){let c=chassis(id),base=Math.max(650,c.cost);return {credits:Math.round(base*.48),ore:Math.max(8,Math.ceil(base/225)),days:Math.max(2,Math.min(12,Math.ceil(base/850))),blueprint:chassisUnlocked(s,id)}}
-export function queueFabrication(s,id){let sys=SYSTEMS[s.system],e=initExchange(s),q=factoryQuote(s,id),fac=s.bases?.[sys.id]?.factory||0;if(s.allegiance==='Hive'||sys.tradeHub||owner(s,sys)!==s.allegiance||!fac)return 'Build a factory in owned territory first';if(!CHASSIS.some(c=>c.id===id)||!q.blueprint)return 'Required blueprint not acquired';if(e.jobs.filter(j=>j.system===sys.id&&j.status==='building').length>=fac)return 'All local factory lines occupied';if(!pay(s,q.credits,q.ore))return 'Insufficient credits or alloy';e.jobs.push({id:e.nextJob++,chassis:id,system:sys.id,ready:s.day+q.days,status:'building'});archiveEvent(s,'construction','Fabrication started · '+chassis(id).name,{system:sys.id});return null}
-export function claimFabrication(s,id,sell=false){let e=initExchange(s),i=e.jobs.findIndex(j=>j.id===id&&j.status==='ready'),j=e.jobs[i];if(!j||j.system!==s.system||owner(s,SYSTEMS[j.system])!==s.allegiance)return 'Visit the completed factory in owned territory';if(!(s.bases?.[j.system]?.factory>0))return 'Factory destroyed';if(sell){let q=exchangeSell(s,'chassis:'+j.chassis);if(!q.ok)return q.reason}else{if(s.squad.length>=lanceCapacity(s))return 'Lance capacity reached';s.squad.push(mech(j.chassis,chassis(j.chassis).name))}e.jobs.splice(i,1);archiveEvent(s,'construction',(sell?'Factory output sold · ':'Factory output delivered · ')+chassis(j.chassis).name,{system:j.system});return null}
+// Factory orders retain their configuration and immutable cost until collection.
+export function factoryQuote(s,id,design={}){
+ const c=chassis(id),base=Math.max(650,c.cost),frames={},loadout={left:'Pulse',right:'Pulse'};
+ let credits=Math.round(base*.48),ore=Math.max(8,Math.ceil(base/225)),days=Math.max(2,Math.min(12,Math.ceil(base/850))),blueprint=CHASSIS.some(v=>v.id===id)&&chassisUnlocked(s,id),valid=true,custom=0;
+ for(const slot of Object.keys(FRAME_SLOTS)){
+  const frame=design.frames?.[slot]||id;if(frame===id)continue;
+  if(!FRAME_PROFILES[frame]||chassis(frame).kind!==c.kind){valid=false;continue}
+  if(!chassisUnlocked(s,frame))blueprint=false;
+  frames[slot]=frame;const q=framePrice(frame,slot);credits+=q.credits;ore+=q.ore;custom++;
+ }
+ for(const side of ['left','right']){
+  const w=design[side]||'Pulse';if(!WEAPONS.some(v=>v.id===w)){valid=false;continue}
+  if(!weaponUnlocked(s,w))blueprint=false;
+  loadout[side]=w;if(w!=='Pulse'){credits+=weapon(w).cost;ore+=Math.max(1,Math.ceil(weapon(w).cost/450));custom++}
+ }
+ days+=Math.ceil(custom/3);
+ return {credits,ore,days,blueprint,valid,design:{frames,...loadout}};
+}
+export function queueFabrication(s,id,design={}){
+ let sys=SYSTEMS[s.system],e=initExchange(s),q=factoryQuote(s,id,design),fac=s.bases?.[sys.id]?.factory||0;
+ if(s.allegiance==='Hive'||sys.tradeHub||owner(s,sys)!==s.allegiance||!fac)return 'Build a factory in owned territory first';
+ if(!q.valid||!q.blueprint)return 'Required or compatible blueprint not acquired';
+ if(e.jobs.filter(j=>j.system===sys.id&&j.status==='building').length>=fac)return 'All local factory lines occupied';
+ if(!pay(s,q.credits,q.ore))return 'Insufficient credits or alloy';
+ e.jobs.push({id:e.nextJob++,chassis:id,design:q.design,system:sys.id,ready:s.day+q.days,status:'building'});
+ archiveEvent(s,'construction','Fabrication started · '+chassis(id).name,{system:sys.id});return null
+}
+export function claimFabrication(s,id,sell=false){
+ let e=initExchange(s),i=e.jobs.findIndex(j=>j.id===id&&j.status==='ready'),j=e.jobs[i];
+ if(!j||j.system!==s.system||owner(s,SYSTEMS[j.system])!==s.allegiance)return 'Visit the completed factory in owned territory';
+ if(!(s.bases?.[j.system]?.factory>0))return 'Factory destroyed';
+ let m=mech(j.chassis,chassis(j.chassis).name,j.design?.left||'Pulse',j.design?.right||'Pulse');
+ if(j.design?.frames)m.frames={...j.design.frames};
+ if(sell){
+  let q=exchangeSell(s,'chassis:'+j.chassis);if(!q.ok)return q.reason;
+  if(Object.keys(m.frames||{}).length||m.left!=='Pulse'||m.right!=='Pulse'){
+   let item=exchangeItem('chassis:'+j.chassis),local=localInventory(s,item,SYSTEMS[s.system],true);
+   local.used.push(m);if(local.used.length>24)local.used.shift();
+  }
+ }else{if(s.squad.length>=lanceCapacity(s))return 'Lance capacity reached';s.squad.push(m)}
+ e.jobs.splice(i,1);archiveEvent(s,'construction',(sell?'Factory output sold · ':'Factory output delivered · ')+chassis(j.chassis).name,{system:j.system});return null
+}
+// Freight is paid at dispatch, deducted from a real supplier's inventory, and
+// delivered to the ordering factory's system. It never follows the carrier.
+export function materialOrderQuote(s,key,source,n){
+ const item=exchangeItem(key),from=SYSTEMS[source],to=SYSTEMS[s.system];
+ if(!item||!(item.kind==='salvage'||item.kind==='commodity'&&['alloy','goods'].includes(item.id))||!from||!to||!Number.isInteger(n)||n<1||n>500)return {ok:false,reason:'Invalid material order'};
+ if(s.allegiance==='Hive'||to.tradeHub||owner(s,to)!==s.allegiance||!(s.bases?.[to.id]?.factory>0))return {ok:false,reason:'An owned local factory is required'};
+ if(!marketAllowedAt(s,from))return {ok:false,reason:'Supplier does not permit trade'};
+ const row=exchangeRow(s,item),q=localExchangePrice(s,item,row,from),days=Math.max(1,travelDays(from,to,0)),goods=money(q.buy*n),freight=from.id===to.id?0:Math.ceil(goods*.08+days*2),total=money(goods+freight);
+ const reason=q.stock<n?'Insufficient supplier stock':s.credits<total?'Insufficient credits':null;
+ return {ok:!reason,reason,stock:q.stock,unit:q.buy,goods,freight,total,days,ready:s.day+days}
+}
+export function orderMaterials(s,key,source,n){
+ const q=materialOrderQuote(s,key,source,n);if(!q.ok)return q.reason;
+ const e=initExchange(s),item=exchangeItem(key),row=exchangeRow(s,item),local=localInventory(s,item,SYSTEMS[source],true);
+ local.stock-=n;s.credits=money(s.credits-q.total);exchangeFlow(s,item,row,-n);
+ e.materialOrders.push({id:e.nextMaterialOrder++,key,source,system:s.system,quantity:n,total:q.total,ready:q.ready,status:'shipping'});
+ archiveEvent(s,'trade','Freight dispatched · '+n+' '+item.name+' · '+SYSTEMS[source].name+' → '+SYSTEMS[s.system].name,{system:s.system});return null
+}
+export function claimMaterials(s,id){
+ const e=initExchange(s),i=e.materialOrders.findIndex(o=>o.id===id&&o.status==='ready'),o=e.materialOrders[i];
+ if(!o||o.system!==s.system||owner(s,SYSTEMS[o.system])!==s.allegiance)return 'Collect freight at its original friendly destination';
+ const item=exchangeItem(o.key);if(!item)return 'Unknown material';
+ if(item.id==='alloy')s.ore+=o.quantity;
+ else if(item.kind==='salvage'){s.salvage??={};s.salvage[item.id]=(s.salvage[item.id]||0)+o.quantity}
+ else{const x=initSandbox(s);x.cargo??={};x.cargo[item.id]=(x.cargo[item.id]||0)+o.quantity}
+ e.materialOrders.splice(i,1);archiveEvent(s,'trade','Freight collected · '+o.quantity+' '+item.name,{system:s.system});return null
+}
 export function exchangeDay(s){let e=initExchange(s),g=initGalaxy(s),events=[],war=g.fleets.filter(f=>f.order==='Invasion').length,avg=Object.values(initSandbox(s).civilians).reduce((n,m)=>n+m.prosperity,0)/Math.max(1,Object.keys(initSandbox(s).civilians).length),industry=Math.max(.35,avg/90);for(let item of exchangeCatalogue()){let r=exchangeRow(s,item),seed=seeded(s.day*19391+item.key.split('').reduce((n,v)=>Math.imul(n,31)+v.charCodeAt(0),91)),production=item.kind==='chassis'? (item.id==='Prototype'?0:seed()<.30*industry?1:0):item.kind==='ammo'?Math.round(item.target*(.015+seed()*.025)*industry):seed()<.55*industry?Math.max(1,Math.round(item.target*.035)):0,demand=item.kind==='chassis'?(seed()<.16+war*.014?1:0):item.kind==='ammo'?Math.round(item.target*(.012+seed()*.025+war*.001)):seed()<.30+war*.02?Math.max(1,Math.round(item.target*.04)):0;
  if(r.stock>item.target*1.7)production=0;if(item.id==='Prototype'&&item.kind==='chassis')production=0;let before=r.stock;r.stock=Math.max(0,r.stock+production-demand);if(r.stock<before&&r.used.length)r.used.splice(0,Math.min(r.used.length,before-r.stock));r.pressure=Math.max(-.28,Math.min(.9,r.pressure*.84+(war*.003)+(seed()-.5)*.065));quoteRecord(s,item,r)}
  for(let j of e.jobs){if(owner(s,SYSTEMS[j.system])!==s.allegiance||!(s.bases?.[j.system]?.factory>0)){j.status='lost';archiveEvent(s,'construction','Factory order lost · '+chassis(j.chassis).name,{system:j.system});continue}if(j.status==='building'&&j.ready<=s.day){j.status='ready';events.push('Factory ready · '+chassis(j.chassis).name+' at '+SYSTEMS[j.system].name);archiveEvent(s,'construction','Factory completed · '+chassis(j.chassis).name,{system:j.system})}}
- e.jobs=e.jobs.filter(j=>j.status!=='lost');return events}
+ e.jobs=e.jobs.filter(j=>j.status!=='lost');
+ for(const o of e.materialOrders){if(o.status==='shipping'&&o.ready<=s.day){o.status='ready';const message='Freight arrived · '+o.quantity+' '+(exchangeItem(o.key)?.name||o.key)+' at '+SYSTEMS[o.system].name;events.push(message);archiveEvent(s,'trade',message,{system:o.system})}}
+ return events}
 
 export function recordCampaignDay(s,before,events,settlement=false){
  let days=s.calendarHistory??={},g=initGalaxy(s),galactic=g.events.filter(e=>e.day===s.day).map(e=>e.message),combined=[...new Set([...events,...galactic])],balance=s.allegiance==='Hive'?(s.food||0):(s.credits||0),alloy=s.ore||0;
