@@ -562,9 +562,59 @@ export function calendarCompletions(s,day){let record=s.calendarHistory?.[day],o
 export function calendarServices(s,day){let out=[];for(let m of s.squad||[]){let end=m.repairUntil,start=m.repairStart??s.day;if(end>day&&day>=start)out.push({name:m.name,start:m.repairStart??null,end,remaining:end-day,total:m.repairStart==null?null:end-start,done:false})}for(let r of Object.values(s.calendarHistory||{})){for(let x of r.completions||[]){if(x.kind!=='service'||x.start==null||day<x.start||day>=x.end)continue;out.push({name:x.name,start:x.start,end:x.end,remaining:x.end-day,total:x.end-x.start,done:true})}}return out}
 
 export function ammoPlant(s,systemId=s.system){let x=initExchange(s);return x.ammoPlants[systemId]??={key:'ammo:Pulse:standard',enabled:false,autoSell:true,reserve:0,warehouse:{},produced:0,revenue:0,cost:0,last:'Awaiting configuration'}}
-export function ammoFactoryRecipe(s,key,systemId=s.system){let item=exchangeItem(key),sys=SYSTEMS[systemId],lines=s.bases?.[systemId]?.ammoFactory||0;if(!item||item.kind!=='ammo'||!sys)return null;let batch=Math.max(1,Math.min(240,Math.floor(210/Math.max(.05,item.base)))),credits=money(batch*item.base*.20),ore=Math.max(1,Math.ceil(batch*item.base/150)),licensed=weaponUnlocked(s,item.id);return {item,batch,credits,ore,lines,licensed,owned:!sys.tradeHub&&!isHiveFaction(s.allegiance)&&owner(s,sys)===s.allegiance}}
-export function configureAmmoPlant(s,systemId,key,enabled,autoSell,reserve=0){let q=ammoFactoryRecipe(s,key,systemId);if(!q?.owned||!q.lines)return 'Build an ammunition factory in owned territory';if(!q.licensed)return 'Weapon blueprint required';let p=ammoPlant(s,systemId);p.key=key;p.enabled=!!enabled;p.autoSell=!!autoSell;p.reserve=Math.max(0,Math.min(100000,Math.floor(Number(reserve)||0)));return null}
+export const AMMO_RESEARCH=[{id:'hollow',name:'Expanding ammunition manufacturing',lab:1,cost:900,ore:15,speed:.6,unitCost:2},{id:'ap',name:'Armor-piercing ammunition manufacturing',lab:2,cost:1600,ore:25,speed:.4,unitCost:3}];
+export function ammoResearchUnlocked(s,id){return id==='standard'||!!s.ammoResearch?.[id]}
+export function ammoFactoryRecipe(s,key,systemId=s.system){
+ const item=exchangeItem(key),sys=SYSTEMS[systemId],lines=s.bases?.[systemId]?.ammoFactory||0;
+ if(!item||item.kind!=='ammo'||!sys)return null;
+ const standard=exchangeItem('ammo:'+item.id+':standard'),base=standard.base,tech=AMMO_RESEARCH.find(t=>t.id===item.ammoType),speed=tech?.speed||1,multiplier=tech?.unitCost||1;
+ const batch=Math.max(1,Math.floor(Math.min(240,Math.floor(210/Math.max(.05,base)))*speed));
+ const credits=money(batch*base*.20*multiplier),ore=Math.max(1,Math.ceil(batch*base*multiplier/150));
+ const licensed=weaponUnlocked(s,item.id)&&ammoResearchUnlocked(s,item.ammoType);
+ return {item,batch,credits,ore,lines,licensed,speed,unitCostMultiplier:multiplier,owned:!sys.tradeHub&&!isHiveFaction(s.allegiance)&&owner(s,sys)===s.allegiance};
+}
+// Older saves retain their original recipe on every previously installed line until reconfigured.
+export function ammoProductionLines(s,systemId=s.system){
+ const p=ammoPlant(s,systemId),count=Math.max(0,s.bases?.[systemId]?.ammoFactory||0);
+ return Array.from({length:count},(_,i)=>p.lines?.[i]||{key:p.lines?'ammo:Pulse:standard':p.key,enabled:p.lines?false:!!p.enabled});
+}
+export function configureAmmoLine(s,systemId,index,key,enabled){
+ const q=ammoFactoryRecipe(s,key,systemId);
+ if(!q?.owned||!Number.isInteger(index)||index<0||index>=q.lines)return 'Invalid or inaccessible factory line';
+ const lines=ammoProductionLines(s,systemId);
+ if(enabled&&!q.licensed)return 'Research the ammunition and weapon blueprint first';
+ lines[index]={key,enabled:!!enabled};ammoPlant(s,systemId).lines=lines;return null;
+}
+export function configureAmmoSales(s,systemId,autoSell,reserve){
+ const sys=SYSTEMS[systemId];if(!sys||sys.tradeHub||owner(s,sys)!==s.allegiance||!(s.bases?.[systemId]?.ammoFactory>0)||isHiveFaction(s.allegiance))return 'Build an ammunition factory in owned territory';
+ const p=ammoPlant(s,systemId);p.autoSell=!!autoSell;p.reserve=Math.max(0,Math.min(100000,Math.floor(Number(reserve)||0)));return null;
+}
+export function configureAmmoPlant(s,systemId,key,enabled,autoSell,reserve=0){const q=ammoFactoryRecipe(s,key,systemId);if(!q?.owned||!q.lines)return 'Build an ammunition factory in owned territory';if(!q.licensed)return 'Ammunition research and weapon blueprint required';const p=ammoPlant(s,systemId);p.key=key;p.enabled=!!enabled;delete p.lines;return configureAmmoSales(s,systemId,autoSell,reserve)}
 function sellFactoryRounds(s,systemId,key,n){let item=exchangeItem(key),sys=SYSTEMS[systemId],p=ammoPlant(s,systemId);if(!item||item.kind!=='ammo'||!sys||!marketAllowedAt(s,sys)||owner(s,sys)!==s.allegiance)return 0;let row=exchangeRow(s,item),q=localExchangePrice(s,item,row,sys),limit=Math.max(0,Math.ceil(Math.max(localSupplyTarget(s,item,sys),weaponUnlocked(s,item.id)?item.target*.15:0)*1.5)-q.stock);n=Math.min(Math.max(0,Math.floor(n)),p.warehouse[key]||0,limit);if(!n)return 0;let local=localInventory(s,item,sys,true),revenue=money(q.sell*n);local.stock+=n;p.warehouse[key]-=n;s.credits=money(s.credits+revenue);p.revenue=money(p.revenue+revenue);exchangeFlow(s,item,row,n);return n}
 export function sellAmmoWarehouse(s,systemId,key,n=100000){let sold=sellFactoryRounds(s,systemId,key,n);return sold?null:'No demand or stock available at this factory'}
 export function loadFactoryAmmo(s,systemId,key,index,side){let sys=SYSTEMS[systemId],m=s.squad[index],p=ammoPlant(s,systemId);if(systemId!==s.system||!sys||owner(s,sys)!==s.allegiance||!m||!operational(m)||!['left','right'].includes(side)||ammoMarketKey(m,side)!==key)return 'Visit the factory with a compatible operational mech';let n=Math.min(p.warehouse[key]||0,(AMMO[m[side]]?.[1]||0)-ammoStock(m,side));if(n<=0)return 'No available rounds or ammunition bay full';m.ammoStock??={};m.ammoStock[side]=ammoStock(m,side)+n;p.warehouse[key]-=n;return null}
-export function ammoIndustryDay(s){let e=initExchange(s),events=[];for(let [id,p] of Object.entries(e.ammoPlants)){let sys=SYSTEMS[id],q=ammoFactoryRecipe(s,p.key,+id);if(!q?.owned||!q.lines){p.last='Factory lost or inaccessible';continue}let built=0,alloy=0,costBefore=p.cost,revenueBefore=p.revenue;if(p.enabled&&q.licensed){let room=Math.max(0,q.batch*q.lines*10-(p.warehouse[p.key]||0)),runs=Math.min(q.lines,Math.floor(room/q.batch),Math.floor(s.ore/q.ore),Math.floor(s.credits/Math.max(.01,q.credits)));if(runs>0){built=q.batch*runs;alloy=q.ore*runs;s.ore-=alloy;s.credits=money(s.credits-q.credits*runs);p.cost=money(p.cost+q.credits*runs);p.warehouse[p.key]=(p.warehouse[p.key]||0)+built;p.produced+=built}p.last=built?'Produced '+built+' rounds':'Paused: insufficient resources or warehouse full'}else p.last='Production paused';let revenue=p.revenue,sold=0;if(p.autoSell){for(let [key,n] of Object.entries(p.warehouse))sold+=sellFactoryRounds(s,+id,key,Math.max(0,n-p.reserve))}if(built||sold)events.push(sys.name+' ammunition factory · '+built+' produced · '+sold+' sold · ₡'+money(p.revenue-revenue)+' revenue');if(sold)p.last+=' · Sold '+sold;p.lastDaily={day:s.day,revenue:money(p.revenue-revenueBefore),cost:money(p.cost-costBefore),alloy}}return events}
+export function ammoIndustryDay(s){
+ const e=initExchange(s),events=[];
+ for(const [id,p] of Object.entries(e.ammoPlants)){
+  const sys=SYSTEMS[id];if(!sys||sys.tradeHub||isHiveFaction(s.allegiance)||owner(s,sys)!==s.allegiance||!(s.bases?.[id]?.ammoFactory>0)){p.last='Factory lost or inaccessible';continue}
+  let built=0,alloy=0,costBefore=p.cost,revenueBefore=p.revenue,sold=0;
+  const lines=ammoProductionLines(s,+id),counts={};
+  for(const line of lines)if(line.enabled)counts[line.key]=(counts[line.key]||0)+1;
+  // Rotate the starting line daily so a resource shortage does not always starve later lines.
+  const offset=(s.day||1)%lines.length;
+  const order=lines.slice(offset).concat(lines.slice(0,offset));
+  for(const line of order){
+   if(!line.enabled)continue;
+   const q=ammoFactoryRecipe(s,line.key,+id);if(!q?.owned||!q.licensed)continue;
+   if((p.warehouse[line.key]||0)+q.batch>q.batch*counts[line.key]*10||s.ore<q.ore||s.credits<q.credits)continue;
+   s.ore-=q.ore;alloy+=q.ore;s.credits=money(s.credits-q.credits);p.cost=money(p.cost+q.credits);
+   p.warehouse[line.key]=(p.warehouse[line.key]||0)+q.batch;p.produced+=q.batch;built+=q.batch;
+  }
+  p.last=built?'Produced '+built+' rounds':lines.some(l=>l.enabled)?'Paused: research, resources or warehouse capacity':'Production paused';
+  if(p.autoSell)for(const [key,n] of Object.entries(p.warehouse))sold+=sellFactoryRounds(s,+id,key,Math.max(0,n-p.reserve));
+  if(built||sold)events.push(sys.name+' ammunition factory · '+built+' produced · '+sold+' sold · ₡'+money(p.revenue-revenueBefore)+' revenue');
+  if(sold)p.last+=' · Sold '+sold;
+  p.lastDaily={day:s.day,revenue:money(p.revenue-revenueBefore),cost:money(p.cost-costBefore),alloy};
+ }
+ return events;
+}

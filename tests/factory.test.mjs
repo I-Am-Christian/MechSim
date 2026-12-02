@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fresh,initExchange,factoryQuote,queueFabrication,claimFabrication,materialOrderQuote,orderMaterials,claimMaterials,localMarketStock,exchangeDay,factoryDailyIncome,factoryIncomeAt,sandboxDay,SYSTEMS,ammoPlant,ammoIndustryDay,ammoFactoryRecipe,resupplyPlan,resupply,ammoStock,ammoMarketKey,exchangeQuote,mech,AMMO} from '../mercenary-data.js';
+import {fresh,initExchange,factoryQuote,queueFabrication,claimFabrication,materialOrderQuote,orderMaterials,claimMaterials,localMarketStock,exchangeDay,factoryDailyIncome,factoryIncomeAt,sandboxDay,SYSTEMS,ammoPlant,ammoIndustryDay,ammoFactoryRecipe,resupplyPlan,resupply,ammoStock,ammoMarketKey,exchangeQuote,mech,AMMO,ammoProductionLines,configureAmmoLine,configureAmmoSales} from '../mercenary-data.js';
 function campaign(){const s=fresh();s.allegiance='Union';s.credits=100000;s.ore=1000;s.bases[0]={factory:1};return s;}
 test('factory preserves valid licensed components and deducts quoted cost',()=>{
  const s=campaign(),design={frames:{core:'Striker'},left:'Autocannon',right:'Pulse'},q=factoryQuote(s,'Scout',design),before=s.credits,alloy=s.ore;
@@ -74,4 +74,21 @@ test('resupply cannot withdraw stock from remote or captured factories',()=>{
  const s=campaign();s.bases[0].ammoFactory=1;const key=ammoMarketKey(s.squad[0],'left'),p=ammoPlant(s,0);p.warehouse[key]=20;s.credits=0;
  s.system=1;assert.equal(resupplyPlan(s).factoryRounds,0);assert.equal(p.warehouse[key],20);
  s.system=0;s.territory={0:'Foreign'};assert.equal(resupplyPlan(s).factoryRounds,0);assert.equal(p.warehouse[key],20);
+});
+
+test('special ammunition requires research and uses slower, more expensive recipes',()=>{
+ const s=campaign();s.bases[0].ammoFactory=2;
+ const standard=ammoFactoryRecipe(s,'ammo:Pulse:standard',0),locked=ammoFactoryRecipe(s,'ammo:Pulse:ap',0);
+ assert.equal(locked.licensed,false);assert.ok(configureAmmoLine(s,0,1,'ammo:Pulse:ap',true));
+ s.ammoResearch={ap:true,hollow:true};
+ const ap=ammoFactoryRecipe(s,'ammo:Pulse:ap',0),hollow=ammoFactoryRecipe(s,'ammo:Pulse:hollow',0);
+ assert.ok(ap.licensed&&hollow.licensed);assert.ok(ap.batch<hollow.batch&&hollow.batch<standard.batch);
+ assert.ok(ap.credits/ap.batch>hollow.credits/hollow.batch&&hollow.credits/hollow.batch>standard.credits/standard.batch);
+ assert.equal(configureAmmoLine(s,0,0,standard.item.key,true),null);
+ assert.equal(configureAmmoLine(s,0,1,ap.item.key,true),null);
+ assert.equal(configureAmmoSales(s,0,false,0),null);
+ const p=ammoPlant(s,0);ammoIndustryDay(s);
+ assert.equal(p.warehouse[standard.item.key],standard.batch);assert.equal(p.warehouse[ap.item.key],ap.batch);
+ assert.equal(p.lastDaily.cost,Math.round((standard.credits+ap.credits)*100)/100);
+ assert.equal(ammoProductionLines(s,0).length,2);
 });
