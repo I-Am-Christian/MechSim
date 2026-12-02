@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fresh,initExchange,factoryQuote,queueFabrication,claimFabrication,materialOrderQuote,orderMaterials,claimMaterials,localMarketStock,exchangeDay,factoryDailyIncome,factoryIncomeAt,sandboxDay,SYSTEMS,ammoPlant,ammoIndustryDay,ammoFactoryRecipe} from '../mercenary-data.js';
+import {fresh,initExchange,factoryQuote,queueFabrication,claimFabrication,materialOrderQuote,orderMaterials,claimMaterials,localMarketStock,exchangeDay,factoryDailyIncome,factoryIncomeAt,sandboxDay,SYSTEMS,ammoPlant,ammoIndustryDay,ammoFactoryRecipe,resupplyPlan,resupply,ammoStock,ammoMarketKey,exchangeQuote,mech,AMMO} from '../mercenary-data.js';
 function campaign(){const s=fresh();s.allegiance='Union';s.credits=100000;s.ore=1000;s.bases[0]={factory:1};return s;}
 test('factory preserves valid licensed components and deducts quoted cost',()=>{
  const s=campaign(),design={frames:{core:'Striker'},left:'Autocannon',right:'Pulse'},q=factoryQuote(s,'Scout',design),before=s.credits,alloy=s.ore;
@@ -44,4 +44,16 @@ test('ammo factory records actual production expenses and daily credit net',()=>
  assert.equal(d.ammoCost,q.credits);assert.equal(d.ammoNet,-q.credits);assert.equal(d.ammoAlloy,q.ore);
  s.day++;p.enabled=false;ammoIndustryDay(s);
  assert.equal(factoryDailyIncome(s).ammoNet,0);
+});
+
+test('limited-budget resupply spreads ammo across operational mechs without overspending',()=>{
+ const s=campaign();s.squad=[mech('Scout','A','Pulse',''),mech('Scout','B','Pulse',''),mech('Scout','C','Pulse','')];
+ for(const m of s.squad)m.ammoStock={left:0,right:0};
+ const key=ammoMarketKey(s.squad[0],'left'),q=exchangeQuote(s,key);
+ const cents=Math.round(q.buy*100);const count=Math.min(12,q.stock);
+ assert.ok(count>=3);s.credits=count*cents/100;
+ const plan=resupplyPlan(s);assert.equal(plan.rounds,count);
+ const r=resupply(s);assert.ok(r.ok);assert.equal(r.rounds,count);assert.ok(s.credits>=0);
+ const fills=s.squad.map(m=>ammoStock(m,'left'));assert.ok(fills.every(n=>n>0));assert.ok(Math.max(...fills)-Math.min(...fills)<=1);
+ assert.ok(fills.every(n=>n<=AMMO.Pulse[1]));
 });
