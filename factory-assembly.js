@@ -1,4 +1,4 @@
-import {CHASSIS,WEAPONS,FRAME_SLOTS,FRAME_PROFILES,SYSTEMS,chassis,weapon,chassisUnlocked,weaponUnlocked,frameMobility,frameCooling,factoryQuote,queueFabrication,claimFabrication,initExchange,owner,lanceCapacity,exchangeQuote,exchangeCatalogue,exchangeSuppliers,exchangeItem,cargoOwned,materialOrderQuote,orderMaterials,claimMaterials} from './mercenary-data.js?v=local-map-1';
+import {CHASSIS,WEAPONS,FRAME_SLOTS,FRAME_PROFILES,SYSTEMS,chassis,weapon,chassisUnlocked,weaponUnlocked,frameMobility,frameCooling,factoryQuote,queueFabrication,claimFabrication,initExchange,owner,lanceCapacity,exchangeQuote,exchangeCatalogue,exchangeSuppliers,exchangeItem,cargoOwned,materialOrderQuote,orderMaterials,claimMaterials} from './mercenary-data.js?v=assembly-2';
 const money=n=>'₡'+Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
 const elem=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const add=(p,tag,cls,text)=>{const e=elem(tag,cls,text);p.append(e);return e};

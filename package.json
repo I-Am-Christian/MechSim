@@ -10,8 +10,9 @@
     "prepare:desktop": "node desktop/prepare.mjs",
     "desktop": "npm run prepare:desktop && electron .",
     "test:desktop": "node --test desktop/runtime.test.cjs",
-    "check:desktop": "node --check desktop/main.cjs && node --check desktop/prepare.mjs && npm run test:desktop && npm run prepare:desktop",
-    "dist:win": "npm run check:desktop && electron-builder --win --x64 --publish never"
+    "check:desktop": "node --check desktop/main.cjs && node --check desktop/prepare.mjs && npm run test:desktop && npm run test:factory && npm run prepare:desktop",
+    "dist:win": "npm run check:desktop && electron-builder --win --x64 --publish never",
+    "test:factory": "node --test tests/factory.test.mjs"
   },
   "devDependencies": {
     "electron": "45.5.0",
