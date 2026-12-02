@@ -57,3 +57,21 @@ test('limited-budget resupply spreads ammo across operational mechs without over
  const fills=s.squad.map(m=>ammoStock(m,'left'));assert.ok(fills.every(n=>n>0));assert.ok(Math.max(...fills)-Math.min(...fills)<=1);
  assert.ok(fills.every(n=>n<=AMMO.Pulse[1]));
 });
+
+test('resupply distributes factory stock before spending credits and deducts it only once',()=>{
+ const s=campaign();s.bases[0].ammoFactory=1;s.squad=[mech('Scout','A','Pulse',''),mech('Scout','B','Pulse',''),mech('Scout','C','Pulse','')];
+ const key=ammoMarketKey(s.squad[0],'left'),p=ammoPlant(s,0);p.warehouse[key]=12;
+ s.credits=0;const plan=resupplyPlan(s);
+ assert.equal(plan.factoryRounds,12);assert.equal(plan.purchased,0);assert.equal(plan.cost,0);assert.equal(p.warehouse[key],12);
+ const r=resupply(s);assert.ok(r.ok);assert.equal(r.factoryRounds,12);assert.equal(p.warehouse[key],0);assert.equal(s.credits,0);
+ assert.deepEqual(s.squad.map(m=>ammoStock(m,'left')),[4,4,4]);
+ assert.equal(resupplyPlan(s).rounds,0);
+ p.warehouse[key]=6;const q=exchangeQuote(s,key),buy=Math.min(6,q.stock);assert.ok(buy>0);s.credits=buy*Math.round(q.buy*100)/100;
+ const next=resupplyPlan(s);assert.equal(next.factoryRounds,6);assert.equal(next.purchased,buy);
+ const refill=resupply(s);assert.equal(refill.factoryRounds,6);assert.equal(refill.purchased,buy);assert.equal(p.warehouse[key],0);assert.ok(s.credits>=0);
+});
+test('resupply cannot withdraw stock from remote or captured factories',()=>{
+ const s=campaign();s.bases[0].ammoFactory=1;const key=ammoMarketKey(s.squad[0],'left'),p=ammoPlant(s,0);p.warehouse[key]=20;s.credits=0;
+ s.system=1;assert.equal(resupplyPlan(s).factoryRounds,0);assert.equal(p.warehouse[key],20);
+ s.system=0;s.territory={0:'Foreign'};assert.equal(resupplyPlan(s).factoryRounds,0);assert.equal(p.warehouse[key],20);
+});

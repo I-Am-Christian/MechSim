@@ -115,46 +115,50 @@ export function ammoReady(m,side){return AMMO[m[side]]?Math.min(ammoStock(m,side
 export function resupplyCost(m,s=null){return Math.round(100*['left','right'].reduce((sum,side)=>sum+ammoPrice(m,side,s)*Math.max(0,(ammoCount(m,side)||0)-ammoStock(m,side)),0))/100}
 // Allocate paid rounds by fleet readiness, not by squad array order.
 export function resupplyPlan(s,mechs=s.squad){
- const accessible=exchangeAccess(s),quotes=new Map(),groups=[];
- let budget=Math.max(0,Math.floor((Number(s.credits)||0)*100+1e-6)),spent=0,rounds=0;
+ const accessible=exchangeAccess(s),quotes=new Map(),groups=[],sys=SYSTEMS[s.system];
+ const warehouse=sys&&!sys.tradeHub&&s.allegiance&&!isHiveFaction(s.allegiance)&&owner(s,sys)===s.allegiance&&s.bases?.[sys.id]?.ammoFactory>0?s.exchange?.ammoPlants?.[sys.id]?.warehouse:null;
+ let budget=Math.max(0,Math.floor((Number(s.credits)||0)*100+1e-6)),spent=0,rounds=0,factoryRounds=0;
  for(const m of mechs.filter(operational)){
   const slots=[];
   for(const side of ['left','right']){
    const cap=AMMO[m[side]]?.[1]||0;if(!cap)continue;
    const key=ammoMarketKey(m,side),stock=ammoStock(m,side);
-   if(!quotes.has(key)){const q=accessible?exchangeQuote(s,key):null;quotes.set(key,{unit:q?Math.max(1,Math.round(q.buy*100)):Infinity,stock:q?Math.max(0,Math.floor(q.stock)):0,count:0})}
-   slots.push({m,side,key,cap,stock,add:0});
+   if(!quotes.has(key)){const q=accessible?exchangeQuote(s,key):null;quotes.set(key,{unit:q?Math.max(1,Math.round(q.buy*100)):Infinity,stock:q?Math.max(0,Math.floor(q.stock)):0,count:0,factory:Math.max(0,Math.floor(Number(warehouse?.[key])||0))})}
+   slots.push({m,side,key,cap,stock,add:0,fromFactory:0});
   }
   if(slots.length)groups.push({slots,capacity:slots.reduce((n,x)=>n+x.cap,0),loaded:slots.reduce((n,x)=>n+x.stock,0),turn:groups.length});
  }
  let turn=groups.length;
- while(true){
+ // Exhaust compatible owned stock first, then spend credits on the remaining shortfall.
+ for(const source of ['factory','market'])while(true){
   let best=null,slot=null;
   for(const g of groups){
-   const candidates=g.slots.filter(x=>{const q=quotes.get(x.key);return x.stock+x.add<x.cap&&q.stock>0&&q.unit<=budget});
+   const candidates=g.slots.filter(x=>{const q=quotes.get(x.key);return x.stock+x.add<x.cap&&(source==='factory'?q.factory>0:q.stock>0&&q.unit<=budget)});
    if(!candidates.length)continue;
    if(!best||g.loaded*best.capacity<best.loaded*g.capacity||(g.loaded*best.capacity===best.loaded*g.capacity&&g.turn<best.turn)){
     best=g;slot=candidates.reduce((a,b)=>(b.stock+b.add)*a.cap<(a.stock+a.add)*b.cap?b:a);
    }
   }
   if(!best)break;
-  const q=quotes.get(slot.key);q.stock--;q.count++;slot.add++;best.loaded++;best.turn=turn++;budget-=q.unit;spent+=q.unit;rounds++;
+  const q=quotes.get(slot.key);if(source==='factory'){q.factory--;slot.fromFactory++;factoryRounds++}else{q.stock--;q.count++;budget-=q.unit;spent+=q.unit}slot.add++;best.loaded++;best.turn=turn++;rounds++;
  }
  const slots=groups.flatMap(g=>g.slots),missing=slots.reduce((n,x)=>n+x.cap-x.stock-x.add,0);
- return {accessible,slots,orders:[...quotes].filter(([,q])=>q.count).map(([key,q])=>({key,count:q.count})),cost:spent/100,rounds,missing};
+ return {accessible,slots,orders:[...quotes].filter(([,q])=>q.count).map(([key,q])=>({key,count:q.count})),cost:spent/100,rounds,factoryRounds,purchased:rounds-factoryRounds,missing};
 }
 export function resupply(s,mechs=s.squad){
  const plan=resupplyPlan(s,mechs);if(!plan.accessible)return {ok:false,cost:0,rounds:0,reason:'Ammunition market unavailable'};
- if(!plan.rounds&&plan.missing)return {ok:false,cost:0,rounds:0,reason:'No affordable ammunition in local stock'};
- let cost=0,rounds=0;
+ if(!plan.rounds&&plan.missing)return {ok:false,cost:0,rounds:0,reason:'No compatible factory stock or affordable market ammunition'};
+ let cost=0,rounds=0,factoryRounds=0,purchased=0;
+ const warehouse=s.exchange?.ammoPlants?.[s.system]?.warehouse;
+ for(const x of plan.slots){if(!x.fromFactory)continue;const n=Math.min(x.fromFactory,Math.max(0,Math.floor(Number(warehouse?.[x.key])||0)),x.cap-ammoStock(x.m,x.side));if(!n)continue;warehouse[x.key]-=n;(x.m.ammoStock??={})[x.side]=ammoStock(x.m,x.side)+n;rounds+=n;factoryRounds+=n}
  for(const {key,count} of plan.orders){
   const result=exchangeBuy(s,key,count);if(!result.ok)continue;
-  cost+=result.cost;rounds+=count;
-  for(const x of plan.slots.filter(x=>x.key===key&&x.add)){(x.m.ammoStock??={})[x.side]=x.stock+x.add}
+  cost+=result.cost;rounds+=count;purchased+=count;
+  for(const x of plan.slots.filter(x=>x.key===key&&x.add>x.fromFactory)){(x.m.ammoStock??={})[x.side]=ammoStock(x.m,x.side)+x.add-x.fromFactory}
  }
  for(const x of plan.slots){(x.m.ammoLoad??={})[x.side]=x.cap}
  const missing=plan.slots.reduce((n,x)=>n+x.cap-ammoStock(x.m,x.side),0);
- return {ok:rounds>0||!missing,cost:money(cost),rounds,missing,reason:rounds||!missing?'':'No ammunition purchased'};
+ return {ok:rounds>0||!missing,cost:money(cost),rounds,factoryRounds,purchased,missing,reason:rounds||!missing?'':'No ammunition available'};
 }
 
 export function missionEnvironment(system,c,day){day=c.issuedDay??day;c=normalizeEnemy(c);if(c.hiveWar&&['hunt','caveAssault','eggPurge','boss','mine'].includes(c.type))return {zone:'Underground',weather:'Sheltered',biome:'Crystalline caves'};if(c.enemy===NORTH_ID)return {zone:'Overgrown forest',weather:'Overcast',biome:system.biome==='Marshlands'?'Marshlands':'Tropical jungle'};if(isHiveFaction(c.enemy)&&(['mine','caveAssault','eggPurge','boss'].includes(c.type)||system.biome==='Crystalline caves'))return {zone:'Underground',weather:'Sheltered',biome:'Crystalline caves'};let r=seeded(system.id*913+day*317+(c.id||c.type).split('').reduce((a,v)=>a+v.charCodeAt(0),0)),human=!isHiveFaction(c.enemy),cold=system.biome==='Glacial valley',green=['Verdant moon','Fungal wilderness','Tropical jungle','Temperate forest','Marshlands','Ocean world'].includes(system.biome),mountain=system.biome==='Basalt badlands'||cold;r();r();let roll=r(),zone=system.biome==='Ocean world'?'Submerged facility':system.biome==='Tropical jungle'?'Jungle basin':system.biome==='Temperate forest'?'Woodland frontier':system.biome==='Marshlands'?'Wetland basin':system.biome==='Savanna'?'Savanna grassland':human?(roll<.43?'Urban district':roll<.72?'Rural settlement':'Mountain pass'):(mountain||roll<.28?'Mountain pass':green?'Rural wilderness':'Open frontier');let w=r(),weather=cold?(w<.25?'Blizzard':w<.72?'Snowfall':'Clear frost'):green?(w<.25?'Thunderstorm':w<.60?'Rain / mud':w<.8?'Overcast':'Clear'):system.biome==='Dust flats'||system.biome==='Basalt badlands'?(w<.35?'Sandstorm':w<.48?'Overcast':'Clear'):(w<.20?'Rain / mud':w<.40?'Overcast':'Clear');return {zone,weather:zone==='Submerged facility'?'Submerged':weather,biome:system.biome==='Crystalline caves'?'Basalt badlands':system.biome}}
