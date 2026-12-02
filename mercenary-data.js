@@ -55,7 +55,7 @@ export function owner(s,system){return system.tradeHub?'Free':s.territory?.[syst
 export function conquestBonus(system){return {credits:system.tradeHub?0:30+system.rich*20,ore:system.rich}}
 export function territoryIncome(s){return SYSTEMS.filter(x=>!x.tradeHub&&s.territory?.[x.id]===s.allegiance&&s.allegiance).reduce((a,x)=>{let b=conquestBonus(x);return {credits:a.credits+b.credits,ore:a.ore+b.ore}}, {credits:0,ore:0})}
 export function collectTerritory(s){let b=territoryIncome(s);if(s.allegiance==='Hive')s.food=(s.food||0)+foodCost(b.credits);else s.credits+=b.credits;s.ore+=b.ore;return b}
-export function settle(s,c,won,ore,losses){if(won&&c.conquest&&s.allegiance&&c.systemId===s.system&&owner(s,SYSTEMS[s.system])!==s.allegiance){s.territory??={};s.territory[s.system]=s.allegiance;s.log.unshift('System conquered: '+SYSTEMS[s.system].name);}if(won&&c.type!=='free'){if(s.allegiance==='Hive')s.food=(s.food||0)+foodCost(c.reward);else s.credits+=c.reward;s.ore+=c.ore;s.rep[c.client]=Math.min(100,s.rep[c.client]+4+c.tier*2);if(c.enemy!==c.client)s.rep[c.enemy]=Math.max(-100,s.rep[c.enemy]-2-c.tier);s.completed++}else if(!won&&s.allegiance!=='Hive')s.credits+=Math.floor(c.reward*.15);s.ore+=Math.max(0,Math.floor(ore));consumeContract(s,c);advanceDays(s,missionDays(c));s.active=null;syncFactionTech(s);autoRepairFleet(s);s.log.unshift((won?"Contract complete: ":"Contract failed: ")+c.title+" · "+losses+" chassis lost");s.log=s.log.slice(0,30)}
+export function settle(s,c,won,ore,losses){if(won&&c.conquest&&s.allegiance&&c.systemId===s.system&&owner(s,SYSTEMS[s.system])!==s.allegiance){s.territory??={};let previousOwner=owner(s,SYSTEMS[s.system]);s.territory[s.system]=s.allegiance;galaxyShift(initGalaxy(s),s.allegiance,previousOwner,-25);galaxyEvent(s,'conquest',galaxyName(s.allegiance)+' captures '+SYSTEMS[s.system].name+' from '+galaxyName(previousOwner),s.system,s.allegiance,previousOwner);s.log.unshift('System conquered: '+SYSTEMS[s.system].name);}if(won&&c.type!=='free'){if(s.allegiance==='Hive')s.food=(s.food||0)+foodCost(c.reward);else s.credits+=c.reward;s.ore+=c.ore;s.rep[c.client]=Math.min(100,s.rep[c.client]+4+c.tier*2);if(c.enemy!==c.client)s.rep[c.enemy]=Math.max(-100,s.rep[c.enemy]-2-c.tier);s.completed++;if(s.allegiance&&c.client!==s.allegiance)galaxyShift(initGalaxy(s),s.allegiance,c.client,2+c.tier);if(s.allegiance&&c.enemy!==s.allegiance)galaxyShift(initGalaxy(s),s.allegiance,c.enemy,-2-c.tier)}else if(!won&&s.allegiance!=='Hive')s.credits+=Math.floor(c.reward*.15);s.ore+=Math.max(0,Math.floor(ore));consumeContract(s,c);advanceDays(s,missionDays(c));s.active=null;syncFactionTech(s);autoRepairFleet(s);s.log.unshift((won?"Contract complete: ":"Contract failed: ")+c.title+" · "+losses+" chassis lost");s.log=s.log.slice(0,30)}
 
 // Fictional loadout balance: ammunition mass in game units per charge.
 export const AMMO={Pulse:[240,1200,0.35],Minigun:[600,2400,0.16],Autocannon:[120,600,0.9],Missile:[24,120,4],Rail:[40,180,2.5],Flame:[350,1400,0.22],Scatter:[100,450,1.1],Repeater:[200,1000,.45],Gauss:[55,240,2.1],Plasma:[90,360,1.4],Siege:[25,100,5],Tempest:[500,2000,.27],Nova:[45,180,3],Singularity:[18,75,7]};
@@ -110,7 +110,115 @@ export function operational(m){return m.condition>0&&!m.repairUntil}
 export function upkeep(s){let carrier=240+Object.keys(SHIP.reduce((a,v)=>(a[v[0]]=1,a),{})).reduce((n,k)=>n+35*(Number(s.ship[k])||0),0),fleet=s.squad.filter(m=>m.condition>0||m.repairUntil).reduce((n,m)=>n+65+Math.round(chassis(m.id).cost*.035),0),outposts=Object.values(s.bases||{}).reduce((n,b)=>n+BASES.reduce((v,[k])=>v+20*(b[k]||0),0),0);return {carrier,fleet,outposts,total:carrier+fleet+outposts}}
 export function repairQuote(s,m){let damage=Math.max(0,1-m.condition),modules=Object.values(m.integrity||{}).filter(v=>v<.999).length,plates=Object.values(m.plateIntegrity||{}).filter(v=>v<.999).length,needs=damage>.001||modules||plates,discount=Math.max(.45,1-(s.ship.hangar||0)*.15);return {credits:needs?Math.ceil((damage*(400+chassis(m.id).cost*.06)+modules*45+plates*30)*discount):0,days:needs?Math.max(1,Math.ceil((1+damage*5+modules*.35+plates*.2)*discount)):0}}
 export function queueRepair(s,m){let q=repairQuote(s,m);if(m.repairUntil||!q.days||!pay(s,q.credits,s.allegiance==='Hive'?Math.ceil(q.days/2):0))return false;m.repairUntil=s.day+q.days;return true}
-export function advanceDays(s,days=1){let events=[];for(let i=0;i<Math.max(0,Math.floor(days));i++){let previous=campaignMonth(s);s.day=(s.day||1)+1;for(let m of s.squad)if(m.repairUntil&&m.repairUntil<=s.day){delete m.repairUntil;m.condition=1;delete m.integrity;delete m.plateIntegrity;events.push(m.name+' repairs complete')}if(campaignMonth(s)!==previous){let income=collectTerritory(s),bill=upkeep(s),hive=s.allegiance==='Hive',key=hive?'food':'credits',cost=hive?broodUpkeep(s):bill.total,tribute=hive?foodCost(income.credits):income.credits,due=cost+(s.maintenanceDebt||0),paid=Math.min(s[key]||0,due);s[key]-=paid;s.maintenanceDebt=due-paid;s.lastMonthlyStatement={month:previous,income:tribute,alloy:income.ore,upkeep:cost,paid,debt:s.maintenanceDebt};events.push('Month '+campaignMonth(s)+' · contracts refreshed · upkeep '+(hive?cost+' food':'₡'+cost)+' · tribute '+(hive?tribute+' food':'₡'+tribute)+(s.maintenanceDebt?' · unpaid '+s.maintenanceDebt:''))}}s.log.unshift(...events.reverse());s.log=s.log.slice(0,30);return events}
+
+const GALACTIC_FACTIONS=FACTIONS.map(f=>f.id);
+const galaxyClamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const galaxyName=id=>FACTIONS.find(f=>f.id===id)?.name||id;
+const galaxyDistance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+export function initGalaxy(s){
+ if(s.galaxy?.version===1)return s.galaxy;
+ const g={version:1,relations:{},economy:{},fleets:[],events:[],nextFleet:1};
+ for(const a of GALACTIC_FACTIONS){
+  g.relations[a]={};g.economy[a]={resources:120,tech:1,licenses:{},wins:0,losses:0};
+  for(const b of GALACTIC_FACTIONS)g.relations[a][b]=a===b?100:0;
+ }
+ const r=seeded(88123);
+ for(let i=0;i<GALACTIC_FACTIONS.length;i++)for(let j=i+1;j<GALACTIC_FACTIONS.length;j++){
+  let a=GALACTIC_FACTIONS[i],b=GALACTIC_FACTIONS[j],v=Math.round((r()-.5)*90);
+  if(a==='Hive'||b==='Hive')v-=25;
+  g.relations[a][b]=g.relations[b][a]=galaxyClamp(v,-100,100);
+ }
+ s.galaxy=g;
+ for(const a of GALACTIC_FACTIONS){
+  const stars=SYSTEMS.filter(x=>!x.tradeHub&&owner(s,x)===a);
+  if(!stars.length)continue;
+  for(let i=0;i<Math.min(3,Math.max(1,Math.ceil(stars.length/8)));i++){
+   const p=stars[Math.floor(r()*stars.length)];
+   g.fleets.push({id:g.nextFleet++,faction:a,system:p.id,target:null,from:null,depart:null,arrive:null,strength:45+Math.round(r()*30),order:'Patrol',ready:s.day+i});
+  }
+ }
+ return g;
+}
+export function galaxyRelation(s,a,b){return a===b?100:(initGalaxy(s).relations[a]?.[b]??0)}
+export function galaxyDiplomacy(v){return v>=60?'Alliance':v>=25?'Friendly':v<=-40?'War':v<=-15?'Hostile':'Neutral'}
+function galaxyShift(g,a,b,n){if(a===b||!g.relations[a]||!g.relations[b])return;g.relations[a][b]=g.relations[b][a]=galaxyClamp(g.relations[a][b]+n,-100,100)}
+function galaxyEvent(s,type,message,system=null,a=null,b=null){let g=initGalaxy(s),e={day:s.day,type,message,system,a,b};g.events.unshift(e);g.events=g.events.slice(0,80);return e}
+export function galaxyFleetPosition(s,f){let a=SYSTEMS[f.from??f.system],b=SYSTEMS[f.target??f.system];if(!a||!b)return null;let t=f.target==null?0:galaxyClamp((s.day-f.depart)/Math.max(1,f.arrive-f.depart),0,1);return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}}
+export function galaxyStep(s){
+ const g=initGalaxy(s),r=seeded((s.day||1)*73856093+19349663),today=s.day,stars=SYSTEMS.filter(x=>!x.tradeHub),events=[];
+ const record=(type,msg,sys=null,a=null,b=null)=>{galaxyEvent(s,type,msg,sys,a,b);if(type==='conquest'||type==='war'||type==='alliance'||type==='technology')events.push('Galactic news · '+msg)};
+ const controlled=id=>stars.filter(x=>owner(s,x)===id);
+ const protectedSystem=id=>s.active&&id===s.system;
+ // Factions collect industrial output and fund a small independent fleet budget.
+ for(const a of GALACTIC_FACTIONS){
+  let e=g.economy[a],owned=controlled(a);if(!owned.length)continue;
+  e.resources=Math.min(600,e.resources+owned.reduce((n,x)=>n+1+x.rich*.35,0));
+  if(today%12===0&&e.resources>=90&&e.tech<5){e.resources-=90;e.tech++;record('technology',galaxyName(a)+' advances fleet technology to Mk '+e.tech,null,a)}
+  let count=g.fleets.filter(f=>f.faction===a).length,cap=Math.min(4,Math.max(1,Math.ceil(owned.length/6)));
+  if(today%5===0&&count<cap&&e.resources>=65){let p=owned[Math.floor(r()*owned.length)];e.resources-=65;g.fleets.push({id:g.nextFleet++,faction:a,system:p.id,target:null,from:null,depart:null,arrive:null,strength:55,order:'Muster',ready:today+1});record('fleet',galaxyName(a)+' commissions a fleet at '+p.name,p.id,a)}
+ }
+ // Resolve moving fleets on arrival; wars change ownership, not merely map colour.
+ let captures=0;
+ for(const f of [...g.fleets].sort((a,b)=>a.id-b.id)){
+  if(f.target==null||f.arrive>today)continue;
+  let dst=SYSTEMS[f.target],src=SYSTEMS[f.from??f.system],enemy=owner(s,dst),a=f.faction,e=g.economy[a];
+  f.target=null;f.from=null;f.depart=null;f.arrive=null;f.ready=today+1;
+  if(enemy===a){f.system=dst.id;f.order='Resupply';f.strength=Math.min(100,f.strength+8);continue}
+  let rel=galaxyRelation(s,a,enemy);
+  if(rel>-40||protectedSystem(dst.id)||captures>=2||!controlled(a).length){
+   if(rel>-15){f.system=dst.id;f.order='Trade visit';galaxyShift(g,a,enemy,3);e.resources=Math.min(600,e.resources+7);record('trade',galaxyName(a)+' trades with '+galaxyName(enemy)+' at '+dst.name,dst.id,a,enemy)}
+   else {f.system=src.id;f.order='Retreat'}
+   continue;
+  }
+  let defenders=g.fleets.filter(x=>x.faction===enemy&&x.system===dst.id&&x.target==null),defense=34+dst.danger*7+g.economy[enemy].tech*7+defenders.reduce((n,x)=>n+x.strength*.42,0);
+  let attack=f.strength*(.85+e.tech*.12)*(0.8+r()*.45)+Object.keys(e.licenses).length*2;
+  galaxyShift(g,a,enemy,-6);
+  if(attack>defense){
+   s.territory??={};s.territory[dst.id]=a;captures++;f.system=dst.id;f.order='Occupation';f.strength=Math.max(20,f.strength-18-Math.floor(r()*13));e.wins++;g.economy[enemy].losses++;
+   for(const x of defenders){x.strength-=24;x.ready=today+2;x.order='Retreat'}
+   record('conquest',galaxyName(a)+' captures '+dst.name+' from '+galaxyName(enemy),dst.id,a,enemy);
+  }else{
+   f.system=src.id;f.order='Retreat';f.strength-=20+Math.floor(r()*20);e.losses++;g.economy[enemy].wins++;
+   for(const x of defenders)x.strength-=8;
+   record('battle',galaxyName(enemy)+' repels '+galaxyName(a)+' at '+dst.name,dst.id,a,enemy);
+  }
+ }
+ g.fleets=g.fleets.filter(f=>f.strength>8&&controlled(f.faction).length);
+ // Diplomatic drift, trade agreements and occasional border disputes.
+ if(today%3===0){
+  for(let i=0;i<3;i++){
+   let a=GALACTIC_FACTIONS[Math.floor(r()*GALACTIC_FACTIONS.length)],b=GALACTIC_FACTIONS[Math.floor(r()*GALACTIC_FACTIONS.length)];
+   if(a===b||!controlled(a).length||!controlled(b).length)continue;
+   let old=galaxyRelation(s,a,b),delta=old<=-40?(r()<.25?15:2):r()<.55?6:-12;
+   galaxyShift(g,a,b,delta);let v=galaxyRelation(s,a,b);
+   if(old>-40&&v<=-40)record('war',galaxyName(a)+' and '+galaxyName(b)+' enter open war',null,a,b);
+   else if(old<=-40&&v>-40)record('peace',galaxyName(a)+' and '+galaxyName(b)+' agree a ceasefire',null,a,b);
+   else if(old<60&&v>=60)record('alliance',galaxyName(a)+' and '+galaxyName(b)+' establish an alliance',null,a,b);
+  }
+ }
+ // Captains plan local routes, prioritising hostile borders, trade, then patrols.
+ for(const f of g.fleets){
+  if(f.target!=null||f.ready>today)continue;
+  let a=f.faction,e=g.economy[a],src=SYSTEMS[f.system],own=controlled(a);
+  if(!own.length)continue;
+  if(owner(s,src)===a&&f.strength<85&&e.resources>=8){e.resources-=8;f.strength=Math.min(100,f.strength+15)}
+  let nearby=stars.filter(x=>x.id!==src.id&&galaxyDistance(src,x)<=125&&!protectedSystem(x.id));
+  let war=nearby.filter(x=>galaxyRelation(s,a,owner(s,x))<=-40),trade=nearby.filter(x=>owner(s,x)!==a&&galaxyRelation(s,a,owner(s,x))>=-14),home=nearby.filter(x=>owner(s,x)===a);
+  let pool=f.strength<45?home:war.length&&r()<.68?war:trade.length&&r()<.42?trade:home;
+  if(!pool.length)pool=own.filter(x=>x.id!==src.id);
+  if(!pool.length){f.ready=today+2;continue}
+  let dst=pool[Math.floor(r()*pool.length)],enemy=owner(s,dst);f.from=src.id;f.target=dst.id;f.depart=today;f.arrive=today+Math.max(2,Math.ceil(galaxyDistance(src,dst)/28));f.order=enemy===a?'Patrol':galaxyRelation(s,a,enemy)<=-40?'Invasion':'Trade';
+ }
+ // AI learns from allies or conquest, with licenses boosting its combat strength.
+ for(const a of GALACTIC_FACTIONS)for(const b of GALACTIC_FACTIONS){
+  if(a===b||g.economy[a].licenses[b]||!controlled(a).length)continue;
+  let original=stars.filter(x=>x.faction===b),method=galaxyRelation(s,a,b)>=60?'diplomacy':original.length&&original.every(x=>owner(s,x)===a)?'conquest':null;
+  if(method){g.economy[a].licenses[b]=method;record('technology',galaxyName(a)+' acquires '+galaxyName(b)+' technology by '+method,null,a,b)}
+ }
+ syncFactionTech(s);return events;
+}
+
+export function advanceDays(s,days=1){let events=[];for(let i=0;i<Math.max(0,Math.floor(days));i++){let previous=campaignMonth(s);s.day=(s.day||1)+1;events.push(...galaxyStep(s));for(let m of s.squad)if(m.repairUntil&&m.repairUntil<=s.day){delete m.repairUntil;m.condition=1;delete m.integrity;delete m.plateIntegrity;events.push(m.name+' repairs complete')}if(campaignMonth(s)!==previous){let income=collectTerritory(s),bill=upkeep(s),hive=s.allegiance==='Hive',key=hive?'food':'credits',cost=hive?broodUpkeep(s):bill.total,tribute=hive?foodCost(income.credits):income.credits,due=cost+(s.maintenanceDebt||0),paid=Math.min(s[key]||0,due);s[key]-=paid;s.maintenanceDebt=due-paid;s.lastMonthlyStatement={month:previous,income:tribute,alloy:income.ore,upkeep:cost,paid,debt:s.maintenanceDebt};events.push('Month '+campaignMonth(s)+' · contracts refreshed · upkeep '+(hive?cost+' food':'₡'+cost)+' · tribute '+(hive?tribute+' food':'₡'+tribute)+(s.maintenanceDebt?' · unpaid '+s.maintenanceDebt:''))}}s.log.unshift(...events.reverse());s.log=s.log.slice(0,30);return events}
 export function payMaintenanceDebt(s){let key=s.allegiance==='Hive'?'food':'credits',paid=Math.min(s[key]||0,s.maintenanceDebt||0);s[key]-=paid;s.maintenanceDebt=(s.maintenanceDebt||0)-paid;return paid}
 
 export const AMMO_TYPES=[{id:'standard',name:'Standard',damage:1,penetration:1,cost:1},{id:'hollow',name:'Hollow-point / expanding',damage:1.30,penetration:.48,cost:1.50},{id:'ap',name:'Armor-piercing',damage:.90,penetration:1.85,cost:1.85}];
