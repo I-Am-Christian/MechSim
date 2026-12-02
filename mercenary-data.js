@@ -84,14 +84,19 @@ export function tuneContract(c,id){let d=DIFFICULTIES.find(x=>x.id===id)||DIFFIC
 
 // Shared component specifications for hangar and combat. Sensor/head armor is deliberately the strongest.
 export const COMPONENTS={sensor:{name:'Head / sensors',hp:.55,armor:2.8},core:{name:'Torso',hp:1,armor:1},left:{name:'Left arm',hp:.42,armor:1},right:{name:'Right arm',hp:.42,armor:1},legs:{name:'Legs / tracks',hp:.65,armor:1},reactor:{name:'Reactor',hp:.48,armor:1},leftAmmo:{name:'Left ammunition',hp:.27,armor:1},rightAmmo:{name:'Right ammunition',hp:.27,armor:1},jets:{name:'Jump jets',hp:.32,armor:1}};
-export function componentStats(config,key,baseHP=chassis(config.id).hp*(1+.15*(config.reinforcement||0))){let part=COMPONENTS[key];if(!part)return null;let hp=baseHP*part.hp*frameProfile(config,key)[0],plate=hp*(.32+(config.armor||0)*.30)*part.armor*frameArmor(config,key);return {hp,plate,resistance:1-1/(1+(config.armor||0)*.36)}}
+export const ARMOR_LEVELS=[{name:'Light',factor:.65},{name:'Standard',factor:1},{name:'Reinforced',factor:1.35},{name:'Heavy',factor:1.7},{name:'Fortress',factor:2.1}];
+export const armorLevel=(m,key)=>Math.max(0,Math.min(4,Math.floor(m.armorLoadout?.[key]??1)));
+export const armorFactor=(m,key)=>ARMOR_LEVELS[armorLevel(m,key)].factor;
+export function armorMass(m){return Object.keys(COMPONENTS).reduce((n,k)=>n+(armorFactor(m,k)-1)*COMPONENTS[k].hp,0)}
+export function armorUpgradeQuote(m,key,level){let delta=Math.max(0,ARMOR_LEVELS[level].factor-armorFactor(m,key));return {credits:Math.ceil(delta*350*COMPONENTS[key].hp),ore:Math.ceil(delta*12*COMPONENTS[key].hp)}}
+export function componentStats(config,key,baseHP=chassis(config.id).hp*(1+.15*(config.reinforcement||0))){let part=COMPONENTS[key];if(!part)return null;let hp=baseHP*part.hp*frameProfile(config,key)[0],plate=hp*(.32+(config.armor||0)*.30)*part.armor*frameArmor(config,key)*armorFactor(config,key);return {hp,plate,resistance:1-1/(1+(config.armor||0)*.36)}}
 
 
 export const FRAME_SLOTS={sensor:'Head',core:'Torso',left:'Left arm',right:'Right arm',legs:'Leg assembly',reactor:'Reactor housing'};
 export const FRAME_PROFILES={Scout:[.85,1.14,0x738e9c],Striker:[1,1,0xa69a72],Bulwark:[1.28,.84,0x697d68],Ranger:[1.03,.96,0x8299b4],Titan:[1.40,.75,0xa08458],Prototype:[1.22,1.04,0xba9de8],Raptor:[.87,1.20,0xa45e43],Mantis:[.94,1.13,0x93a177],Aegis:[1.35,.80,0x678a80],Spectre:[1.04,1.09,0x6d718d],Goliath:[1.48,.70,0x99885f],Tank:[1.25,.87,0x65716a],Hover:[.90,1.20,0x648f9e],Jackal:[.83,1.22,0x9a895f],Warden:[1.12,.94,0x647e72],Viper:[.94,1.12,0x887b9d],Kodiak:[1.33,.82,0x926f54],Anvil:[1.42,.76,0x65788d],Phantom:[.91,1.19,0x879ca7],Falcon:[.79,1.28,0x9ab3bd],Lynx:[.96,1.12,0x777f99],Cerberus:[1.22,.91,0x8a765d],Obsidian:[1.25,.89,0x4d5e75],Atlas:[1.47,.74,0x758779],Behemoth:[1.64,.60,0x93836a]};
 export function frameId(m,key){let id=m?.frames?.[key];return FRAME_PROFILES[id]?id:m.id}
 export function frameProfile(m,key){let custom=m?.frames?.[key];return FRAME_PROFILES[custom]||[1,1,FRAME_PROFILES[m.id]?.[2]||0x738e9c]}
-export function frameMobility(m){let leg=frameProfile(m,'legs'),core=frameProfile(m,'core'),l=frameProfile(m,'left'),r=frameProfile(m,'right');return leg[1]*(1-.10*(core[0]-1)-.04*(l[0]+r[0]-2))}
+export function frameMobility(m){let leg=frameProfile(m,'legs'),core=frameProfile(m,'core'),l=frameProfile(m,'left'),r=frameProfile(m,'right');return leg[1]*(1-.10*(core[0]-1)-.04*(l[0]+r[0]-2))*Math.max(.68,Math.min(1.12,1-armorMass(m)*.055))}
 export function frameCooling(m){return 1+(frameProfile(m,'reactor')[0]-1)*.55}
 export function framePrice(id,key){let c=chassis(id);return {credits:Math.max(150,Math.round(c.cost*.19+120)),ore:key==='core'||key==='legs'?6:3}}
 
