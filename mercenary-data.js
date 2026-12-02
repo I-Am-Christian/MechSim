@@ -91,7 +91,7 @@ export const armorLevel=(m,key)=>Math.max(0,Math.min(4,Math.floor(m.armorLoadout
 export const armorFactor=(m,key)=>ARMOR_LEVELS[armorLevel(m,key)].factor;
 export function armorMass(m){return Object.keys(COMPONENTS).reduce((n,k)=>n+(armorFactor(m,k)-1)*COMPONENTS[k].hp,0)}
 export function armorUpgradeQuote(m,key,level){let delta=Math.max(0,ARMOR_LEVELS[level].factor-armorFactor(m,key));return {credits:Math.ceil(delta*350*COMPONENTS[key].hp),ore:Math.ceil(delta*12*COMPONENTS[key].hp)}}
-export function componentStats(config,key,baseHP=chassis(config.id).hp*(1+.15*(config.reinforcement||0))){let part=COMPONENTS[key];if(!part)return null;let hp=baseHP*part.hp*frameProfile(config,key)[0],plate=hp*(.32+(config.armor||0)*.30)*part.armor*frameArmor(config,key)*armorFactor(config,key);return {hp,plate,resistance:1-1/(1+(config.armor||0)*.36)}}
+export function componentStats(config,key,baseHP=chassis(config.id).hp*(1+.15*(config.reinforcement||0))){let part=COMPONENTS[key];if(!part)return null;let hp=baseHP*part.hp*frameProfile(config,key)[0]*(chassis(config.id).kind==='mech'?1.6:1),plate=hp*(.32+(config.armor||0)*.30)*part.armor*frameArmor(config,key)*armorFactor(config,key);return {hp,plate,resistance:1-1/(1+(config.armor||0)*.36)}}
 
 
 export const FRAME_SLOTS={sensor:'Head',core:'Torso',left:'Left arm',right:'Right arm',legs:'Leg assembly',reactor:'Reactor housing'};
